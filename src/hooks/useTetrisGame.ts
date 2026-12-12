@@ -79,6 +79,13 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
         }
         return false
     }
+    const executeBotPlan = (plan: { rotation: number; x: number }) => {
+        const turns = (plan.rotation - pieceRef.current.rotation + 4) % 4
+        for (let index = 0; index < turns; index += 1) rotate()
+        const distance = plan.x - pieceRef.current.x
+        const direction = distance < 0 ? -1 : 1
+        for (let index = 0; index < Math.abs(distance); index += 1) move(direction, 0)
+    }
     const restart = () => {
         const next = randomPiece();
         const empty = createBoard();
@@ -187,7 +194,8 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
             if (!plan) return
             logTetrisEvent({event: 'bot_plan', board: boardRef.current, piece: pieceRef.current, details: {rotation: plan.rotation, x: plan.x, score: plan.score, commands: plan.commands, candidates: analyzeBotMoves(boardRef.current, pieceRef.current)}})
             botVersion.current = pieceVersion.current
-            plan.commands.forEach((command, index) => { logTetrisEvent({event: 'bot_command', board: boardRef.current, piece: pieceRef.current, details: {command, index}}); if (command === 'rotate') rotate(); if (command === 'left') move(-1, 0); if (command === 'right') move(1, 0) })
+            plan.commands.forEach((command, index) => logTetrisEvent({event: 'bot_command', board: boardRef.current, piece: pieceRef.current, details: {command, index}}))
+            executeBotPlan(plan)
         }, 700)
         return () => window.clearInterval(timer)
     }, [autoPlay, paused, gameOver])
@@ -201,7 +209,8 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
             const plan = chooseBotMove(boardRef.current, pieceRef.current)
             if (!plan) return
             botReplanVersion.current = pieceVersion.current
-            plan.commands.forEach((command, index) => { logTetrisEvent({event: 'bot_replan_command', board: boardRef.current, piece: pieceRef.current, details: {command, index, distanceToLock: distance}}); if (command === 'rotate') rotate(); if (command === 'left') move(-1, 0); if (command === 'right') move(1, 0) })
+            plan.commands.forEach((command, index) => logTetrisEvent({event: 'bot_replan_command', board: boardRef.current, piece: pieceRef.current, details: {command, index, distanceToLock: distance}}))
+            executeBotPlan(plan)
         }, 120)
         return () => window.clearInterval(timer)
     }, [autoPlay, paused, gameOver])

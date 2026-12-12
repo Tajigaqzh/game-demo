@@ -126,12 +126,19 @@ export function chooseBotMove(board: Board, activePiece: Piece): BotPlan | null 
       const futureScores = PIECE_TYPES.map((type) => bestFutureScore(futureBoard, type))
       const survivableScores = futureScores.filter((score) => Number.isFinite(score))
       const futureScore = survivableScores.length === 0 ? -100000 : survivableScores.reduce((sum, score) => sum + score, 0) / survivableScores.length
-      const score = immediateScore * 0.72 + futureScore * 0.28
+      const danger = Math.max(0, before.maxHeight - 6)
+      const futureWeight = Math.max(0.04, 0.28 - danger * 0.04)
+      const heightPriority = danger > 0 ? 900 + danger * 450 : 0
+      const score = immediateScore * (1 - futureWeight) + futureScore * futureWeight - value.maxHeight * heightPriority
       const commands: BotCommand[] = Array.from({ length: (rotation - activePiece.rotation + 4) % 4 }, () => 'rotate' as BotCommand)
       if (x < activePiece.x) commands.push(...Array.from({ length: activePiece.x - x }, () => 'left' as BotCommand))
       if (x > activePiece.x) commands.push(...Array.from({ length: x - activePiece.x }, () => 'right' as BotCommand))
       const addsSealedHole = value.sealedHoles > before.sealedHoles && result.lines === 0
-      const safe = value.maxHeight < 14 && !addsSealedHole
+      const lowersHeightWithLine = before.maxHeight >= 7 && result.lines > 0 && value.maxHeight < before.maxHeight
+      const heightSafe = before.maxHeight >= 7
+        ? value.maxHeight <= before.maxHeight
+        : value.maxHeight < 12
+      const safe = lowersHeightWithLine || (heightSafe && !addsSealedHole)
       const candidatePlan = { rotation, x, commands, score, metrics: { ...value, lines: result.lines }, futureScore, safe }
       const repairsHole = repairMode && (value.holes < before.holes || value.sealedHoles < before.sealedHoles)
       const bestRepairsHole = best && repairMode && (best.metrics.holes < before.holes || best.metrics.sealedHoles < before.sealedHoles)
@@ -139,13 +146,15 @@ export function chooseBotMove(board: Board, activePiece: Piece): BotPlan | null 
       else {
         const bestRisk = best.safe ? 0 : 1
         const risk = safe ? 0 : 1
+        const bestLowersHeight = best.metrics.lines > 0 && best.metrics.maxHeight < before.maxHeight
         const bestSealedDelta = best.metrics.sealedHoles - before.sealedHoles
         const sealedDelta = value.sealedHoles - before.sealedHoles
         const bestHoleDelta = best.metrics.holes - before.holes
         const holeDelta = value.holes - before.holes
         const holeRepairBetter = repairMode && repairPiece && (sealedDelta < bestSealedDelta || (sealedDelta === bestSealedDelta && holeDelta < bestHoleDelta))
         const repairLinesBetter = repairMode && result.lines > best.metrics.lines && sealedDelta <= bestSealedDelta && holeDelta <= bestHoleDelta
-        const better = (repairsHole && !bestRepairsHole) ||
+        const better = (lowersHeightWithLine && !bestLowersHeight) ||
+          (repairsHole && !bestRepairsHole) ||
           (repairsHole && bestRepairsHole && value.sealedHoles < best.metrics.sealedHoles) ||
           (risk < bestRisk) ||
           (risk === bestRisk && heightDanger && value.maxHeight < best.metrics.maxHeight) ||
