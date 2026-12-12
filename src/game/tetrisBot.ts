@@ -1,7 +1,8 @@
 import { BOARD_HEIGHT, BOARD_WIDTH, canPlace, clearLines, mergePiece, PIECE_TYPES, type Board, type Piece, type PieceType } from './tetris'
 
-export type BotCommand = 'rotate' | 'left' | 'right' | 'hardDrop'
+export type BotCommand = 'rotate' | 'left' | 'right'
 export type BotPlan = { rotation: number; x: number; commands: BotCommand[]; score: number }
+export type BotAnalysis = BotPlan & { metrics: { lines: number; holes: number; maxHeight: number; aggregateHeight: number; bumpiness: number; sealedHoles: number } }
 
 type Metrics = { aggregateHeight: number; holes: number; bumpiness: number; lines: number; maxHeight: number; coveredWells: number; sealedHoles: number; deepestWell: number; unsupported: number; support: number }
 
@@ -77,6 +78,22 @@ function evaluate(board: Board, piece: Piece): number {
   return lineReward + value.support * 16 - value.sealedHoles * (260 + danger * 70) - value.holes * holeWeight - value.unsupported * 28 - value.coveredWells * wellWeight - value.deepestWell * (45 + danger * 12) - value.aggregateHeight * heightWeight - value.bumpiness * 0.9 - value.maxHeight * maxHeightWeight
 }
 
+export function analyzeBotMoves(board: Board, activePiece: Piece): BotAnalysis[] {
+  const candidates: BotAnalysis[] = []
+  for (let rotation = 0; rotation < 4; rotation += 1) for (let x = -2; x < BOARD_WIDTH + 2; x += 1) {
+    let candidate = { ...activePiece, rotation, x, y: 0 }
+    if (!canPlace(board, candidate)) continue
+    while (canPlace(board, { ...candidate, y: candidate.y + 1 })) candidate = { ...candidate, y: candidate.y + 1 }
+    const result = clearLines(mergePiece(board, candidate))
+    const value = metrics(result.board)
+    const commands: BotCommand[] = Array.from({ length: (rotation - activePiece.rotation + 4) % 4 }, () => 'rotate' as BotCommand)
+    if (x < activePiece.x) commands.push(...Array.from({ length: activePiece.x - x }, () => 'left' as BotCommand))
+    if (x > activePiece.x) commands.push(...Array.from({ length: x - activePiece.x }, () => 'right' as BotCommand))
+    candidates.push({ rotation, x, commands, score: evaluate(board, candidate), metrics: { lines: result.lines, holes: value.holes, maxHeight: value.maxHeight, aggregateHeight: value.aggregateHeight, bumpiness: value.bumpiness, sealedHoles: value.sealedHoles } })
+  }
+  return candidates.sort((a, b) => b.score - a.score).slice(0, 5)
+}
+
 function bestFutureScore(board: Board, type: PieceType): number {
   let best = -Infinity
   for (let rotation = 0; rotation < 4; rotation += 1) {
@@ -106,7 +123,6 @@ export function chooseBotMove(board: Board, activePiece: Piece): BotPlan | null 
       const commands: BotCommand[] = Array.from({ length: (rotation - activePiece.rotation + 4) % 4 }, () => 'rotate' as BotCommand)
       if (x < activePiece.x) commands.push(...Array.from({ length: activePiece.x - x }, () => 'left' as BotCommand))
       if (x > activePiece.x) commands.push(...Array.from({ length: x - activePiece.x }, () => 'right' as BotCommand))
-      commands.push('hardDrop')
       if (!best || score > best.score) best = { rotation, x, commands, score }
     }
   }

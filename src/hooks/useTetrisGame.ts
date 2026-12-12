@@ -14,7 +14,7 @@ import {
     type Piece
 } from '../game/tetris'
 import {isMuted, playClearSound, playDropSound, playMoveSound, playRotateSound, setMuted, startMusic, stopMusic} from '../audio/tetrisAudio'
-import {chooseBotMove} from '../game/tetrisBot'
+import {analyzeBotMoves, chooseBotMove} from '../game/tetrisBot'
 import {logTetrisEvent} from '../game/tetrisLogger'
 
 export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
@@ -44,7 +44,7 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
     const lock = () => {
         const merged = mergePiece(boardRef.current, pieceRef.current);
         const result = clearLines(merged);
-        if (autoPlay) logTetrisEvent({event: 'lock', board: boardRef.current, piece: pieceRef.current, details: {lines: result.lines, score: [0, 100, 300, 500, 800][result.lines]}})
+        if (autoPlay) logTetrisEvent({event: 'lock', board: boardRef.current, piece: pieceRef.current, details: {lines: result.lines, score: [0, 100, 300, 500, 800][result.lines], boardBefore: boardRef.current, boardAfter: result.board, mergedBoard: merged}})
         playDropSound();
         if (result.lines > 0) playClearSound(result.lines);
         if (result.lines > 0) { setClearFlash(true); window.setTimeout(() => setClearFlash(false), 260) }
@@ -182,7 +182,7 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
             if (botVersion.current === pieceVersion.current) return
             const plan = chooseBotMove(boardRef.current, pieceRef.current)
             if (!plan) return
-            logTetrisEvent({event: 'bot_plan', board: boardRef.current, piece: pieceRef.current, details: {rotation: plan.rotation, x: plan.x, score: plan.score, commands: plan.commands}})
+            logTetrisEvent({event: 'bot_plan', board: boardRef.current, piece: pieceRef.current, details: {rotation: plan.rotation, x: plan.x, score: plan.score, commands: plan.commands, candidates: analyzeBotMoves(boardRef.current, pieceRef.current)}})
             botVersion.current = pieceVersion.current
             plan.commands.forEach((command, index) => { logTetrisEvent({event: 'bot_command', board: boardRef.current, piece: pieceRef.current, details: {command, index}}); if (command === 'rotate') rotate(); if (command === 'left') move(-1, 0); if (command === 'right') move(1, 0) })
         }, 700)
