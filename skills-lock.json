@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "leaferjs": {
+      "commit": "acc161e6c4750a741f347bfb3dd683ef9b279d1f",
+      "computedHash": "2531844e26af36abc9f8e1310409bde238328a6a6a245aa3f53833fb7d77236c",
+      "skillPath": "skills/leaferjs/SKILL.md",
+      "source": "leaferjs/leafer-ai",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
