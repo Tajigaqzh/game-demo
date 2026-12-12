@@ -1,6 +1,7 @@
 export const BOARD_WIDTH = 10
 export const BOARD_HEIGHT = 20
 export type PieceType = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L'
+export const PIECE_TYPES: PieceType[] = ['I', 'O', 'T', 'S', 'Z', 'J', 'L']
 export type Cell = PieceType | null
 export type Point = { x: number; y: number }
 export type Piece = { type: PieceType; x: number; y: number; rotation: number }

@@ -1,0 +1,114 @@
+import { BOARD_HEIGHT, BOARD_WIDTH, canPlace, clearLines, mergePiece, PIECE_TYPES, type Board, type Piece, type PieceType } from './tetris'
+
+export type BotCommand = 'rotate' | 'left' | 'right' | 'hardDrop'
+export type BotPlan = { rotation: number; x: number; commands: BotCommand[]; score: number }
+
+type Metrics = { aggregateHeight: number; holes: number; bumpiness: number; lines: number; maxHeight: number; coveredWells: number; sealedHoles: number; deepestWell: number; unsupported: number; support: number }
+
+function metrics(board: Board): Metrics {
+  const heights = Array<number>(BOARD_WIDTH).fill(0)
+  let holes = 0
+  let coveredWells = 0
+  let deepestWell = 0
+  let unsupported = 0
+  let support = 0
+  for (let x = 0; x < BOARD_WIDTH; x += 1) {
+    let foundBlock = false
+    for (let y = 0; y < BOARD_HEIGHT; y += 1) {
+      if (board[y][x]) {
+        if (!foundBlock) heights[x] = BOARD_HEIGHT - y
+        foundBlock = true
+      } else if (foundBlock) holes += 1
+    }
+  }
+  const reachable = Array.from({ length: BOARD_HEIGHT }, () => Array(BOARD_WIDTH).fill(false))
+  const queue: Array<{ x: number; y: number }> = []
+  for (let x = 0; x < BOARD_WIDTH; x += 1) if (!board[0][x]) { reachable[0][x] = true; queue.push({ x, y: 0 }) }
+  for (let index = 0; index < queue.length; index += 1) {
+    const point = queue[index]
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = point.x + dx
+      const y = point.y + dy
+      if (x >= 0 && x < BOARD_WIDTH && y >= 0 && y < BOARD_HEIGHT && !board[y][x] && !reachable[y][x]) { reachable[y][x] = true; queue.push({ x, y }) }
+    }
+  }
+  const sealedHoles = board.reduce((sum, row, y) => sum + row.reduce((count, cell, x) => count + (!cell && !reachable[y][x] ? 1 : 0), 0), 0)
+  for (let y = 0; y < BOARD_HEIGHT - 1; y += 1) for (let x = 0; x < BOARD_WIDTH; x += 1) if (board[y][x] && !board[y + 1][x]) unsupported += 1
+  for (let y = 0; y < BOARD_HEIGHT; y += 1) for (let x = 0; x < BOARD_WIDTH; x += 1) if (board[y][x]) {
+    if (y === BOARD_HEIGHT - 1 || board[y + 1][x]) support += 1
+    if (x > 0 && board[y][x - 1]) support += 0.25
+    if (x < BOARD_WIDTH - 1 && board[y][x + 1]) support += 0.25
+  }
+  for (let x = 0; x < BOARD_WIDTH; x += 1) {
+    const left = x === 0 ? BOARD_HEIGHT : heights[x - 1]
+    const right = x === BOARD_WIDTH - 1 ? BOARD_HEIGHT : heights[x + 1]
+    if (heights[x] + 2 < Math.min(left, right)) {
+      const depth = Math.min(left, right) - heights[x]
+      coveredWells += depth
+      deepestWell = Math.max(deepestWell, depth)
+    }
+  }
+  return {
+    aggregateHeight: heights.reduce((sum, height) => sum + height, 0),
+    holes,
+    bumpiness: heights.slice(1).reduce((sum, height, index) => sum + Math.abs(height - heights[index]), 0),
+    lines: 0,
+    maxHeight: Math.max(...heights),
+    coveredWells,
+    sealedHoles,
+    deepestWell,
+    unsupported,
+    support,
+  }
+}
+
+function evaluate(board: Board, piece: Piece): number {
+  const merged = mergePiece(board, piece)
+  const result = clearLines(merged)
+  const value = metrics(result.board)
+  value.lines = result.lines
+  if (value.maxHeight >= BOARD_HEIGHT - 1 || value.sealedHoles > 0 && value.maxHeight >= BOARD_HEIGHT - 3) return -100000
+  const danger = Math.max(0, value.maxHeight - 7)
+  const heightWeight = 0.85 + danger * 0.55
+  const maxHeightWeight = 2 + danger * 1.6
+  const holeWeight = 320 + danger * 80
+  const wellWeight = 72 + danger * 18
+  const lineReward = [0, 120, 420, 900, 1800][result.lines] * Math.max(0.55, 1 - danger * 0.05)
+  return lineReward + value.support * 16 - value.sealedHoles * (260 + danger * 70) - value.holes * holeWeight - value.unsupported * 28 - value.coveredWells * wellWeight - value.deepestWell * (45 + danger * 12) - value.aggregateHeight * heightWeight - value.bumpiness * 0.9 - value.maxHeight * maxHeightWeight
+}
+
+function bestFutureScore(board: Board, type: PieceType): number {
+  let best = -Infinity
+  for (let rotation = 0; rotation < 4; rotation += 1) {
+    for (let x = -2; x < BOARD_WIDTH + 2; x += 1) {
+      let candidate = { type, rotation, x, y: 0 }
+      if (!canPlace(board, candidate)) continue
+      while (canPlace(board, { ...candidate, y: candidate.y + 1 })) candidate = { ...candidate, y: candidate.y + 1 }
+      best = Math.max(best, evaluate(board, candidate))
+    }
+  }
+  return best
+}
+
+export function chooseBotMove(board: Board, activePiece: Piece): BotPlan | null {
+  let best: BotPlan | null = null
+  for (let rotation = 0; rotation < 4; rotation += 1) {
+    for (let x = -2; x < BOARD_WIDTH + 2; x += 1) {
+      let candidate = { ...activePiece, rotation, x, y: 0 }
+      if (!canPlace(board, candidate)) continue
+      while (canPlace(board, { ...candidate, y: candidate.y + 1 })) candidate = { ...candidate, y: candidate.y + 1 }
+      const immediateScore = evaluate(board, candidate)
+      const futureBoard = clearLines(mergePiece(board, candidate)).board
+      const futureScores = PIECE_TYPES.map((type) => bestFutureScore(futureBoard, type))
+      const survivableScores = futureScores.filter((score) => Number.isFinite(score))
+      const futureScore = survivableScores.length === 0 ? -100000 : survivableScores.reduce((sum, score) => sum + score, 0) / survivableScores.length
+      const score = immediateScore * 0.72 + futureScore * 0.28
+      const commands: BotCommand[] = Array.from({ length: (rotation - activePiece.rotation + 4) % 4 }, () => 'rotate' as BotCommand)
+      if (x < activePiece.x) commands.push(...Array.from({ length: activePiece.x - x }, () => 'left' as BotCommand))
+      if (x > activePiece.x) commands.push(...Array.from({ length: x - activePiece.x }, () => 'right' as BotCommand))
+      commands.push('hardDrop')
+      if (!best || score > best.score) best = { rotation, x, commands, score }
+    }
+  }
+  return best
+}

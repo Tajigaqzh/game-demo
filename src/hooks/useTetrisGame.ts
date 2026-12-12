@@ -14,6 +14,8 @@ import {
     type Piece
 } from '../game/tetris'
 import {isMuted, playClearSound, playDropSound, playMoveSound, playRotateSound, setMuted, startMusic, stopMusic} from '../audio/tetrisAudio'
+import {chooseBotMove} from '../game/tetrisBot'
+import {logTetrisEvent} from '../game/tetrisLogger'
 
 export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
     const [board, setBoard] = useState<Board>(createBoard)
@@ -23,8 +25,11 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
     const [paused, setPaused] = useState(false)
     const [gameOver, setGameOver] = useState(false)
     const [clearFlash, setClearFlash] = useState(false)
+    const [autoPlay, setAutoPlay] = useState(false)
     const pieceRef = useRef(piece);
     pieceRef.current = piece
+    const pieceVersion = useRef(0)
+    const botVersion = useRef(-1)
     const boardRef = useRef(board);
     boardRef.current = board
     const move = (dx: number, dy: number, rotation = pieceRef.current.rotation) => {
@@ -39,6 +44,7 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
     const lock = () => {
         const merged = mergePiece(boardRef.current, pieceRef.current);
         const result = clearLines(merged);
+        if (autoPlay) logTetrisEvent({event: 'lock', board: boardRef.current, piece: pieceRef.current, details: {lines: result.lines, score: [0, 100, 300, 500, 800][result.lines]}})
         playDropSound();
         if (result.lines > 0) playClearSound(result.lines);
         if (result.lines > 0) { setClearFlash(true); window.setTimeout(() => setClearFlash(false), 260) }
@@ -47,6 +53,7 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
         setLines((value) => value + result.lines);
         setScore((value) => value + [0, 100, 300, 500, 800][result.lines]);
         const next = randomPiece();
+        pieceVersion.current += 1
         if (!canPlace(result.board, next)) { setGameOver(true); stopMusic() } else {
             pieceRef.current = next;
             setPiece(next)
@@ -77,6 +84,7 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
         boardRef.current = empty;
         setPiece(next);
         pieceRef.current = next;
+        pieceVersion.current += 1
         setScore(0);
         setLines(0);
         setPaused(false);
@@ -167,7 +175,19 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
             if (!move(0, 1)) lock()
         }, Math.max(180, 800 - Math.floor(lines / 10) * 60));
         return () => window.clearInterval(timer)
-    }, [paused, gameOver, lines])
+    }, [paused, gameOver, lines, autoPlay])
+    useEffect(() => {
+        if (!autoPlay || paused || gameOver) return
+        const timer = window.setInterval(() => {
+            if (botVersion.current === pieceVersion.current) return
+            const plan = chooseBotMove(boardRef.current, pieceRef.current)
+            if (!plan) return
+            logTetrisEvent({event: 'bot_plan', board: boardRef.current, piece: pieceRef.current, details: {rotation: plan.rotation, x: plan.x, score: plan.score, commands: plan.commands}})
+            botVersion.current = pieceVersion.current
+            plan.commands.forEach((command, index) => { logTetrisEvent({event: 'bot_command', board: boardRef.current, piece: pieceRef.current, details: {command, index}}); if (command === 'rotate') rotate(); if (command === 'left') move(-1, 0); if (command === 'right') move(1, 0) })
+        }, 700)
+        return () => window.clearInterval(timer)
+    }, [autoPlay, paused, gameOver])
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.code === 'ArrowLeft') { move(-1, 0); playMoveSound('left') };
@@ -194,6 +214,8 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
         gameOver,
         muted: isMuted(),
         toggleMute: () => { const next = !isMuted(); setMuted(next); if (!next) startMusic() },
+        autoPlay,
+        toggleAutoPlay: () => setAutoPlay((value) => !value),
         moveLeft: () => { move(-1, 0); playMoveSound('left') },
         moveRight: () => { move(1, 0); playMoveSound('right') },
         rotate,
