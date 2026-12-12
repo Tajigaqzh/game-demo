@@ -133,6 +133,8 @@ export function chooseBotMove(board: Board, activePiece: Piece): BotPlan | null 
       const addsSealedHole = value.sealedHoles > before.sealedHoles && result.lines === 0
       const safe = value.maxHeight < 14 && !addsSealedHole
       const candidatePlan = { rotation, x, commands, score, metrics: { ...value, lines: result.lines }, futureScore, safe }
+      const repairsHole = repairMode && (value.holes < before.holes || value.sealedHoles < before.sealedHoles)
+      const bestRepairsHole = best && repairMode && (best.metrics.holes < before.holes || best.metrics.sealedHoles < before.sealedHoles)
       if (!best) best = candidatePlan
       else {
         const bestRisk = best.safe ? 0 : 1
@@ -143,7 +145,9 @@ export function chooseBotMove(board: Board, activePiece: Piece): BotPlan | null 
         const holeDelta = value.holes - before.holes
         const holeRepairBetter = repairMode && repairPiece && (sealedDelta < bestSealedDelta || (sealedDelta === bestSealedDelta && holeDelta < bestHoleDelta))
         const repairLinesBetter = repairMode && result.lines > best.metrics.lines && sealedDelta <= bestSealedDelta && holeDelta <= bestHoleDelta
-        const better = risk < bestRisk ||
+        const better = (repairsHole && !bestRepairsHole) ||
+          (repairsHole && bestRepairsHole && value.sealedHoles < best.metrics.sealedHoles) ||
+          (risk < bestRisk) ||
           (risk === bestRisk && heightDanger && value.maxHeight < best.metrics.maxHeight) ||
           (risk === bestRisk && holeRepairBetter) ||
           (risk === bestRisk && !repairMode && sealedDelta === bestSealedDelta && result.lines > best.metrics.lines) ||
