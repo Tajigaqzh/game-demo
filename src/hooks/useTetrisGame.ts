@@ -30,6 +30,7 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
     pieceRef.current = piece
     const pieceVersion = useRef(0)
     const botVersion = useRef(-1)
+    const botReplanVersion = useRef(-1)
     const boardRef = useRef(board);
     boardRef.current = board
     const move = (dx: number, dy: number, rotation = pieceRef.current.rotation) => {
@@ -54,6 +55,7 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
         setScore((value) => value + [0, 100, 300, 500, 800][result.lines]);
         const next = randomPiece();
         pieceVersion.current += 1
+        botReplanVersion.current = -1
         if (!canPlace(result.board, next)) { setGameOver(true); stopMusic() } else {
             pieceRef.current = next;
             setPiece(next)
@@ -85,6 +87,7 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
         setPiece(next);
         pieceRef.current = next;
         pieceVersion.current += 1
+        botReplanVersion.current = -1
         setScore(0);
         setLines(0);
         setPaused(false);
@@ -186,6 +189,20 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
             botVersion.current = pieceVersion.current
             plan.commands.forEach((command, index) => { logTetrisEvent({event: 'bot_command', board: boardRef.current, piece: pieceRef.current, details: {command, index}}); if (command === 'rotate') rotate(); if (command === 'left') move(-1, 0); if (command === 'right') move(1, 0) })
         }, 700)
+        return () => window.clearInterval(timer)
+    }, [autoPlay, paused, gameOver])
+    useEffect(() => {
+        if (!autoPlay || paused || gameOver) return
+        const timer = window.setInterval(() => {
+            if (botReplanVersion.current === pieceVersion.current || botVersion.current !== pieceVersion.current) return
+            let distance = 0
+            while (canPlace(boardRef.current, {...pieceRef.current, y: pieceRef.current.y + distance + 1})) distance += 1
+            if (distance > 3) return
+            const plan = chooseBotMove(boardRef.current, pieceRef.current)
+            if (!plan) return
+            botReplanVersion.current = pieceVersion.current
+            plan.commands.forEach((command, index) => { logTetrisEvent({event: 'bot_replan_command', board: boardRef.current, piece: pieceRef.current, details: {command, index, distanceToLock: distance}}); if (command === 'rotate') rotate(); if (command === 'left') move(-1, 0); if (command === 'right') move(1, 0) })
+        }, 120)
         return () => window.clearInterval(timer)
     }, [autoPlay, paused, gameOver])
     useEffect(() => {

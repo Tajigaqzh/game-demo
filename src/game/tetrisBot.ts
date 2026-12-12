@@ -108,12 +108,19 @@ function bestFutureScore(board: Board, type: PieceType): number {
 }
 
 export function chooseBotMove(board: Board, activePiece: Piece): BotPlan | null {
-  let best: BotPlan | null = null
+  const before = metrics(board)
+  const repairMode = before.holes > 0 || before.sealedHoles > 0
+  const heightDanger = before.maxHeight >= 7
+  const repairPiece = ['L', 'J', 'I', 'T', 'S', 'Z'].includes(activePiece.type)
+  let best: (BotPlan & { metrics: Metrics; futureScore: number; safe: boolean }) | null = null
   for (let rotation = 0; rotation < 4; rotation += 1) {
     for (let x = -2; x < BOARD_WIDTH + 2; x += 1) {
       let candidate = { ...activePiece, rotation, x, y: 0 }
       if (!canPlace(board, candidate)) continue
       while (canPlace(board, { ...candidate, y: candidate.y + 1 })) candidate = { ...candidate, y: candidate.y + 1 }
+      const merged = mergePiece(board, candidate)
+      const result = clearLines(merged)
+      const value = metrics(result.board)
       const immediateScore = evaluate(board, candidate)
       const futureBoard = clearLines(mergePiece(board, candidate)).board
       const futureScores = PIECE_TYPES.map((type) => bestFutureScore(futureBoard, type))
@@ -123,8 +130,31 @@ export function chooseBotMove(board: Board, activePiece: Piece): BotPlan | null 
       const commands: BotCommand[] = Array.from({ length: (rotation - activePiece.rotation + 4) % 4 }, () => 'rotate' as BotCommand)
       if (x < activePiece.x) commands.push(...Array.from({ length: activePiece.x - x }, () => 'left' as BotCommand))
       if (x > activePiece.x) commands.push(...Array.from({ length: x - activePiece.x }, () => 'right' as BotCommand))
-      if (!best || score > best.score) best = { rotation, x, commands, score }
+      const addsSealedHole = value.sealedHoles > before.sealedHoles && result.lines === 0
+      const safe = value.maxHeight < 14 && !addsSealedHole
+      const candidatePlan = { rotation, x, commands, score, metrics: { ...value, lines: result.lines }, futureScore, safe }
+      if (!best) best = candidatePlan
+      else {
+        const bestRisk = best.safe ? 0 : 1
+        const risk = safe ? 0 : 1
+        const bestSealedDelta = best.metrics.sealedHoles - before.sealedHoles
+        const sealedDelta = value.sealedHoles - before.sealedHoles
+        const bestHoleDelta = best.metrics.holes - before.holes
+        const holeDelta = value.holes - before.holes
+        const holeRepairBetter = repairMode && repairPiece && (sealedDelta < bestSealedDelta || (sealedDelta === bestSealedDelta && holeDelta < bestHoleDelta))
+        const repairLinesBetter = repairMode && result.lines > best.metrics.lines && sealedDelta <= bestSealedDelta && holeDelta <= bestHoleDelta
+        const better = risk < bestRisk ||
+          (risk === bestRisk && heightDanger && value.maxHeight < best.metrics.maxHeight) ||
+          (risk === bestRisk && holeRepairBetter) ||
+          (risk === bestRisk && !repairMode && sealedDelta === bestSealedDelta && result.lines > best.metrics.lines) ||
+          (risk === bestRisk && repairMode && repairLinesBetter) ||
+          (risk === bestRisk && sealedDelta === bestSealedDelta && result.lines === best.metrics.lines && holeDelta < bestHoleDelta) ||
+          (risk === bestRisk && sealedDelta === bestSealedDelta && result.lines === best.metrics.lines && holeDelta === bestHoleDelta && value.maxHeight < best.metrics.maxHeight) ||
+          (risk === bestRisk && sealedDelta === bestSealedDelta && result.lines === best.metrics.lines && holeDelta === bestHoleDelta && value.maxHeight === best.metrics.maxHeight && score > best.score)
+        if (better) best = candidatePlan
+      }
     }
   }
-  return best
+  if (!best) return null
+  return { rotation: best.rotation, x: best.x, commands: best.commands, score: best.score }
 }
