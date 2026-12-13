@@ -14,7 +14,8 @@ import {
     type Piece
 } from '../game/tetris'
 import {isMuted, playClearSound, playDropSound, playMoveSound, playRotateSound, setMuted, startMusic, stopMusic} from '../audio/tetrisAudio'
-import {analyzeBotMoves, chooseBotMove} from '../game/tetrisBot'
+import {analyzeBotMoves} from '../game/tetrisBot'
+import {chooseBotMoveWithWasm} from '../game/tetrisWasm'
 import {logTetrisEvent} from '../game/tetrisLogger'
 
 export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
@@ -188,9 +189,9 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
     }, [paused, gameOver, lines, autoPlay])
     useEffect(() => {
         if (!autoPlay || paused || gameOver) return
-        const timer = window.setInterval(() => {
+        const timer = window.setInterval(async () => {
             if (botVersion.current === pieceVersion.current) return
-            const plan = chooseBotMove(boardRef.current, pieceRef.current)
+            const plan = await chooseBotMoveWithWasm(boardRef.current, pieceRef.current)
             if (!plan) return
             logTetrisEvent({event: 'bot_plan', board: boardRef.current, piece: pieceRef.current, details: {rotation: plan.rotation, x: plan.x, score: plan.score, commands: plan.commands, candidates: analyzeBotMoves(boardRef.current, pieceRef.current)}})
             botVersion.current = pieceVersion.current
@@ -201,12 +202,12 @@ export function useTetrisGame(viewRef: RefObject<HTMLDivElement | null>) {
     }, [autoPlay, paused, gameOver])
     useEffect(() => {
         if (!autoPlay || paused || gameOver) return
-        const timer = window.setInterval(() => {
+        const timer = window.setInterval(async () => {
             if (botReplanVersion.current === pieceVersion.current || botVersion.current !== pieceVersion.current) return
             let distance = 0
             while (canPlace(boardRef.current, {...pieceRef.current, y: pieceRef.current.y + distance + 1})) distance += 1
             if (distance > 3) return
-            const plan = chooseBotMove(boardRef.current, pieceRef.current)
+            const plan = await chooseBotMoveWithWasm(boardRef.current, pieceRef.current)
             if (!plan) return
             botReplanVersion.current = pieceVersion.current
             plan.commands.forEach((command, index) => logTetrisEvent({event: 'bot_replan_command', board: boardRef.current, piece: pieceRef.current, details: {command, index, distanceToLock: distance}}))

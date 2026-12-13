@@ -4,7 +4,12 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "wasm:build": "wasm-pack build wasm --target web --release --out-dir ../src/wasm",
+    "prestart": "pnpm wasm:build",
+    "start": "vite",
     "dev": "vite",
+    "predev": "pnpm wasm:build",
+    "prebuild": "pnpm wasm:build",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",

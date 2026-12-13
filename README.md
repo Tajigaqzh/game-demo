@@ -33,3 +33,8 @@ If you are developing a production application, we recommend enabling type-aware
 ```
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+
+1. 不死是第一要素
+2. 尽量不要形成中间留空的形状。
+3. 阶梯形状的，遇到Z，反Z，T型，尽量往下靠
+4. T型尽量平面铺，Z，反Z尽量让他的更多凸凹面得到使用
